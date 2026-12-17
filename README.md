@@ -98,6 +98,8 @@ Then copy the database connection string:
 
 For Vercel, prefer the **pooler / session** URI if the dashboard shows one. Direct database hosts can fail from serverless functions.
 
+If the database password contains `#`, `/`, `?`, `@`, or other symbols, those characters must be URL-encoded in `SUPABASE_DB_URL`. For example, `#` becomes `%23`. The app also encodes a pasted URI when the password would otherwise make the URL invalid.
+
 ## Step 3. First-run tables
 
 The app creates the tables for you.
@@ -110,6 +112,7 @@ Current files:
 2. `002_ist_and_backups.sql` — IST lock and the `schema_backups` table
 3. `003_dispatch_queue_and_yearly.sql` — reminder queue, yearly repeats, dispatcher state
 4. `004_pause_notifications.sql` — pause a reminder for a while, or stop it until resume
+5. `005_grant_service_role.sql` — allow the server secret key to use the app tables
 
 Reminder data lives in these tables:
 
@@ -146,7 +149,27 @@ If you want to create tables before the first page load:
 npm run db:migrate
 ```
 
-Manual fallback: paste `001_init.sql`, then `002_ist_and_backups.sql`, then `003_dispatch_queue_and_yearly.sql`, then `004_pause_notifications.sql`, into the Supabase SQL editor, in that order.
+Manual fallback: paste `001_init.sql`, then `002_ist_and_backups.sql`, then `003_dispatch_queue_and_yearly.sql`, then `004_pause_notifications.sql`, then `005_grant_service_role.sql`, into the Supabase SQL editor, in that order.
+
+If login says `permission denied for table otp_challenges`, the tables exist but the secret key cannot use them yet. Open the Supabase SQL editor and run:
+
+```sql
+grant usage on schema public to service_role;
+
+grant select, insert, update, delete on table
+  public.otp_challenges,
+  public.notifications,
+  public.notification_deliveries,
+  public.notification_queue,
+  public.dispatcher_state,
+  public.schema_migrations,
+  public.schema_backups
+to service_role;
+
+grant usage, select on all sequences in schema public to service_role;
+```
+
+Then reload the login page. Do not grant these tables to `anon` or `authenticated`.
 
 ## Step 4. Run locally
 
@@ -434,7 +457,11 @@ The form or list shows the error and does not continue.
 | `That OTP is not correct.` | The code does not match |
 | `Too many attempts. Request a new OTP.` | Five wrong tries |
 | `Database tables are missing...` | Add `SUPABASE_DB_URL` and reload |
+| `permission denied for table otp_challenges` | Run the grant SQL in Step 3, then reload |
+| `SUPABASE_DB_URL is not a valid Postgres URI...` | Copy the Postgres URI again. URL-encode password symbols such as `#`, `/`, `?`, and `@` |
+| `Could not reach the Supabase database...` | Use the pooler URI for `SUPABASE_DB_URL` on Vercel |
 | `Supabase rejected the API key...` | Check `SUPABASE_SECRET_KEY` |
+| `Supabase rejected SUPABASE_PUBLISHABLE_KEY.` | Check `SUPABASE_PUBLISHABLE_KEY`. A valid public key can still be blocked from reading private tables |
 
 ### Send, queue, and schedule errors
 

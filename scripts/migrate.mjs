@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { normalizeDatabaseUrl } from "./db-url.mjs";
 
 const { Client } = pg;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -69,7 +70,7 @@ async function main() {
   }
 
   const client = new Client({
-    connectionString,
+    connectionString: normalizeDatabaseUrl(connectionString),
     ssl: { rejectUnauthorized: false },
   });
   await client.connect();
@@ -129,6 +130,7 @@ async function main() {
       }
     }
 
+    await client.query("notify pgrst, 'reload schema'");
     console.log(ran === 0 ? "Database is already up to date." : `Applied ${ran} migration(s).`);
   } finally {
     await client.end();

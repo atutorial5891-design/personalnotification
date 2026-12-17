@@ -9,7 +9,7 @@ All Supabase / Postgres scripts live in this folder.
 | `migrations/` | Numbered SQL files applied **once**, in order |
 | `README.md` | How to apply, back up, and change tables |
 
-Current version: `004_pause_notifications.sql`
+Current version: `005_grant_service_role.sql`
 
 ## First-run create
 
@@ -27,6 +27,25 @@ Manual SQL editor order:
 2. `migrations/002_ist_and_backups.sql`
 3. `migrations/003_dispatch_queue_and_yearly.sql`
 4. `migrations/004_pause_notifications.sql`
+5. `migrations/005_grant_service_role.sql`
+
+If login says `permission denied for table otp_challenges`, run this in the Supabase SQL editor, then reload:
+
+```sql
+grant usage on schema public to service_role;
+
+grant select, insert, update, delete on table
+  public.otp_challenges,
+  public.notifications,
+  public.notification_deliveries,
+  public.notification_queue,
+  public.dispatcher_state,
+  public.schema_migrations,
+  public.schema_backups
+to service_role;
+
+grant usage, select on all sequences in schema public to service_role;
+```
 
 ## Backup table
 

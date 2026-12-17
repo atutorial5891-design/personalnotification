@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { normalizeDatabaseUrl } from "./db-url.mjs";
 
 const { Client } = pg;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -70,7 +71,7 @@ async function main() {
   }
 
   const client = new Client({
-    connectionString,
+    connectionString: normalizeDatabaseUrl(connectionString),
     ssl: { rejectUnauthorized: false },
   });
   await client.connect();

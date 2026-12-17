@@ -5,11 +5,32 @@ import {
   isNotificationWebhookConfigured,
   isOtpWebhookConfigured,
 } from "@/lib/env";
+import { friendlySetupError } from "@/lib/errors";
 import { ensureSchema } from "@/lib/migrate";
 import { getSupabase, getSupabasePublic } from "@/lib/supabase";
 
-function isInvalidApiKey(message: string | undefined, status?: number): boolean {
-  return status === 401 || (message ?? "").toLowerCase().includes("invalid api key");
+function isInvalidApiKey(message: string | undefined): boolean {
+  return (message ?? "").toLowerCase().includes("invalid api key");
+}
+
+function isPublishableKeyAccepted(message: string | undefined, status?: number): boolean {
+  if (!message && (status === undefined || status < 400)) return true;
+  if (isInvalidApiKey(message)) return false;
+  const lower = (message ?? "").toLowerCase();
+  // A valid publishable key can still be blocked by missing grants or RLS.
+  if (status === 401 && lower.includes("permission denied")) return true;
+  if (lower.includes("permission denied")) return true;
+  if (lower.includes("schema cache") || lower.includes("could not find the table")) return true;
+  return status !== 401;
+}
+
+function isSchemaCacheMiss(message: string | undefined): boolean {
+  const lower = (message ?? "").toLowerCase();
+  return lower.includes("schema cache") || lower.includes("could not find the table");
+}
+
+async function readOtpTable() {
+  return getSupabase().from("otp_challenges").select("id").limit(1);
 }
 
 export async function GET() {
@@ -18,6 +39,7 @@ export async function GET() {
   let tablesReady: boolean | null = null;
   let publishableKeyAccepted: boolean | null = null;
   let schemaApplied: string[] = [];
+  let schemaError = "";
   let detail = "";
 
   const supabaseConfigured =
@@ -30,21 +52,36 @@ export async function GET() {
       const result = await ensureSchema();
       schemaApplied = result.applied;
     } catch (error) {
-      detail = error instanceof Error ? error.message : "Could not create or update tables.";
+      schemaError = friendlySetupError(error, "Could not create or update tables.");
+      detail = schemaError;
     }
   }
 
   if (supabaseConfigured) {
     try {
       getSupabaseConfig();
-      const secretResult = await getSupabase().from("otp_challenges").select("id").limit(1);
+      let secretResult = await readOtpTable();
+      if (!schemaError) {
+        for (
+          let attempt = 0;
+          attempt < 4 && isSchemaCacheMiss(secretResult.error?.message);
+          attempt += 1
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          secretResult = await readOtpTable();
+        }
+      }
       databaseReachable =
         !secretResult.error || !secretResult.error.message.toLowerCase().includes("fetch");
       tablesReady = !secretResult.error;
-      if (secretResult.error) detail = secretResult.error.message;
+      if (secretResult.error) {
+        detail = schemaError || friendlySetupError(secretResult.error, secretResult.error.message);
+      }
 
       const publicResult = await getSupabasePublic().from("notifications").select("id").limit(1);
-      publishableKeyAccepted = !isInvalidApiKey(publicResult.error?.message, publicResult.status);
+      publishableKeyAccepted = publicResult.error
+        ? isPublishableKeyAccepted(publicResult.error.message, publicResult.status)
+        : true;
       if (!publishableKeyAccepted) {
         detail = "Supabase rejected SUPABASE_PUBLISHABLE_KEY.";
       }
@@ -52,7 +89,7 @@ export async function GET() {
       databaseReachable = false;
       tablesReady = false;
       publishableKeyAccepted = false;
-      detail = error instanceof Error ? error.message : "Could not reach Supabase.";
+      detail = schemaError || friendlySetupError(error, "Could not reach Supabase.");
     }
   }
 

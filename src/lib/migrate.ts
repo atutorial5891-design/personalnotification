@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import pg from "pg";
+import { normalizeDatabaseUrl } from "@/lib/db-url";
 
 const { Client } = pg;
 const MIGRATE_LOCK_ID = 872314;
@@ -26,7 +27,7 @@ function getDbUrl(): string {
       "Missing SUPABASE_DB_URL. Add the Supabase database connection string so tables can be created.",
     );
   }
-  return value;
+  return normalizeDatabaseUrl(value);
 }
 
 function migrationsDir(): string {
@@ -103,11 +104,21 @@ async function backupLiveData(
 }
 
 async function runMigrations(): Promise<MigrationResult> {
-  const client = new Client({
-    connectionString: getDbUrl(),
-    ssl: { rejectUnauthorized: false },
-    connectionTimeoutMillis: 15_000,
-  });
+  let client: pg.Client;
+  try {
+    client = new Client({
+      connectionString: getDbUrl(),
+      ssl: { rejectUnauthorized: false },
+      connectionTimeoutMillis: 15_000,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Invalid URL";
+    throw new Error(
+      message === "Invalid URL"
+        ? "SUPABASE_DB_URL is not a valid Postgres URI. If the database password contains #, /, ?, or other symbols, URL-encode those characters."
+        : message,
+    );
+  }
   await client.connect();
 
   const applied: string[] = [];
@@ -153,6 +164,13 @@ async function runMigrations(): Promise<MigrationResult> {
       }
     }
 
+    if (!(await tableExists(client, "otp_challenges"))) {
+      throw new Error(
+        "Database tables are missing. Check SUPABASE_DB_URL and reload so the app can create them.",
+      );
+    }
+
+    await client.query("notify pgrst, 'reload schema'");
     return { applied, backups };
   } finally {
     try {

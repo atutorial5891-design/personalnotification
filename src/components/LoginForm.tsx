@@ -105,8 +105,9 @@ export function LoginForm() {
           ) : null}
           {setup.tablesReady === false ? (
             <p className="error">
-              {setup.detail ||
-                "Supabase tables are not ready. Add SUPABASE_DB_URL so the app can create them."}
+              {setup.detail && setup.detail !== "Supabase rejected SUPABASE_PUBLISHABLE_KEY."
+                ? setup.detail
+                : "Supabase tables are not ready. Add SUPABASE_DB_URL so the app can create them."}
             </p>
           ) : null}
           {setup.publishableKeyAccepted === false ? (
