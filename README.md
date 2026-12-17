@@ -201,6 +201,9 @@ curl -H "Authorization: Bearer YOUR_CRON_SECRET" \
 
 curl -H "Authorization: Bearer YOUR_CRON_SECRET" \
   http://localhost:3000/api/cron/dispatch
+
+curl -H "Authorization: Bearer YOUR_CRON_SECRET" \
+  http://localhost:3000/api/cron/stats
 ```
 
 ## Step 5. Sign in
@@ -250,10 +253,11 @@ If you add or change a Vercel variable later, redeploy so the new value is used.
 
 Reminder delivery runs inside the Vercel app.
 
-After deploy, Vercel creates two schedules from `vercel.json`:
+After deploy, Vercel creates three schedules from `vercel.json`:
 
 1. **Every day at 00:00 IST**, `/api/cron/sync` reads every active reminder from Supabase and rebuilds the send list in `notification_queue`. It then sends anything already due.
 2. **Every 15 minutes**, `/api/cron/dispatch` sends anything that is due, retries failed sends, and starts a timer for anything still waiting.
+3. **Every day at 03:00 IST**, `/api/cron/stats` collects a cheap health snapshot and posts it to `DISCORD_NOTIFICATION_WEBHOOK_URL`.
 
 On the Hobby plan, a schedule can run up to 15 minutes after its clock time. The Workflow timer is what aims for the exact IST minute. The 15-minute job is the safety net if a timer did not start or a send failed.
 
@@ -296,7 +300,7 @@ A repeating reminder is queued again for its next IST time as soon as the curren
 
 If the app was down across several repeat times, the due occurrence is sent once. Later missed repeats are skipped until the next future IST time. Those skipped repeats do not count toward **Stop after this many times**. Only successful sends increase `occurrence_count`.
 
-Both schedule routes require `CRON_SECRET`. Vercel sends that secret automatically when `CRON_SECRET` is set on the project.
+All three schedule routes require `CRON_SECRET`. Vercel sends that secret automatically when `CRON_SECRET` is set on the project.
 
 To test a sync after deploy:
 
@@ -310,6 +314,13 @@ To test a catch-up send after deploy:
 ```bash
 curl -H "Authorization: Bearer YOUR_CRON_SECRET" \
   https://your-app.vercel.app/api/cron/dispatch
+```
+
+To send the daily stats report now:
+
+```bash
+curl -H "Authorization: Bearer YOUR_CRON_SECRET" \
+  https://your-app.vercel.app/api/cron/stats
 ```
 
 A successful sync response looks like:
@@ -340,7 +351,38 @@ A successful dispatch response looks like:
 }
 ```
 
+A successful stats response looks like:
+
+```json
+{
+  "ok": true,
+  "stats": {
+    "healthy": true,
+    "concerns": []
+  }
+}
+```
+
 You can also inspect `dispatcher_state` in Supabase. `last_synced_at` and `last_dispatch_at` update after those jobs run.
+
+The 3:00 am IST report checks setup, database reachability, dispatcher freshness, reminder counts, expired pauses, overdue or failed queue rows, Workflow timers, Discord sends in the last 24 hours, OTP request count, process memory, and the current Vercel region and commit. It may create missing tables the same way the other jobs do. It does not query Vercel usage APIs, dump tables, or send extra webhook tests. On Hobby, the schedule can start up to 15 minutes after 3:00 am. Concerns are listed first so they stay visible if Discord shortens the message.
+
+A daily stats message looks like:
+
+```text
+**Daily stats**
+17 Dec 2026, 3:00 am IST
+Status: OK
+
+**Concerns**
+None
+
+**Server**
+Runtime: production · bom1
+Commit: 851ae30 · Node v24.0.0
+Memory: 128 MB rss · 64 MB heap
+Collect time: 420 ms
+```
 
 ## Reminder workflow
 
@@ -469,7 +511,8 @@ The form or list shows the error and does not continue.
 |---|---|
 | Cron call without the right `CRON_SECRET` | Returns `401` and `{ "error": "Unauthorized" }` |
 | `CRON_SECRET` is missing on the server | Cron routes also return `401` |
-| Sync or dispatch throws | Returns `500` with the error message. Check Vercel function logs |
+| Sync, dispatch, or stats throws | Returns `500` with the error message. Check Vercel function logs |
+| Daily stats collected, but Discord did not receive the report | Returns `500`. Check `DISCORD_NOTIFICATION_WEBHOOK_URL` |
 | Workflow cannot start | Queue row stays `pending` and stores the error. Catch-up starts the timer later |
 | Another Workflow already owns that queue id | The extra run is skipped. The first timer keeps going |
 | Reminder is paused, stopped, deleted, or edited before send | Queue row is cancelled. Discord is not called |

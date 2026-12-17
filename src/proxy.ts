@@ -9,6 +9,7 @@ const PUBLIC_PATHS = [
   "/api/auth/verify-otp",
   "/api/cron/dispatch",
   "/api/cron/sync",
+  "/api/cron/stats",
   "/api/setup/status",
 ];
 

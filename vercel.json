@@ -12,6 +12,12 @@
       "timezone": "Asia/Kolkata",
       "path": "/api/cron/dispatch",
       "requestMethod": "GET"
+    },
+    "daily-stats": {
+      "schedule": "0 3 * * *",
+      "timezone": "Asia/Kolkata",
+      "path": "/api/cron/stats",
+      "requestMethod": "GET"
     }
   }
 }
