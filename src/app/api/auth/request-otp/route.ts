@@ -51,9 +51,10 @@ export async function POST() {
 
     return NextResponse.json({ ok: true });
   } catch (error) {
-    return NextResponse.json(
-      { error: friendlySetupError(error, "Could not send OTP.") },
-      { status: 500 },
-    );
+    const message = friendlySetupError(error, "Could not send OTP.");
+    const publicMessage = /discord webhook|webhook url|must be a discord/i.test(message)
+      ? "Could not send OTP."
+      : message;
+    return NextResponse.json({ error: publicMessage }, { status: 500 });
   }
 }

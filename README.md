@@ -208,11 +208,10 @@ curl -H "Authorization: Bearer YOUR_CRON_SECRET" \
 
 ## Step 5. Sign in
 
-1. Tap **Send OTP to Discord**
-2. Open the Discord channel for `DISCORD_OTP_WEBHOOK_URL`
-3. Copy the 6-digit code
-4. Enter the OTP in the dashboard
-5. After login, the app opens **Add notification**
+1. Tap **Login**
+2. Copy the 6-digit code
+3. Enter the OTP in the dashboard
+4. After login, the app opens **Add notification**
 
 The session stays on that phone for 7 days. **Logout** in the bottom bar ends it.
 

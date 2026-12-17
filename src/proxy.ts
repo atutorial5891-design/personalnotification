@@ -4,6 +4,7 @@ import { SESSION_COOKIE } from "@/lib/auth";
 import { verifySessionToken } from "@/lib/crypto";
 
 const PUBLIC_PATHS = [
+  "/",
   "/login",
   "/api/auth/request-otp",
   "/api/auth/verify-otp",
@@ -15,9 +16,10 @@ const PUBLIC_PATHS = [
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const isPublic = PUBLIC_PATHS.some(
-    (path) => pathname === path || pathname.startsWith(`${path}/`),
-  );
+  const isPublic = PUBLIC_PATHS.some((path) => {
+    if (path === "/") return pathname === "/";
+    return pathname === path || pathname.startsWith(`${path}/`);
+  });
   let signedIn = false;
   try {
     signedIn = verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value);
@@ -26,14 +28,17 @@ export function proxy(request: NextRequest) {
   }
 
   if (pathname === "/") {
-    return NextResponse.redirect(new URL(signedIn ? "/notifications/new" : "/login", request.url));
+    if (signedIn) {
+      return NextResponse.redirect(new URL("/notifications/new", request.url));
+    }
+    return NextResponse.next();
   }
 
   if (!signedIn && !isPublic) {
     if (pathname.startsWith("/api/")) {
       return NextResponse.json({ error: "Sign in with the Discord OTP first." }, { status: 401 });
     }
-    const loginUrl = new URL("/login", request.url);
+    const loginUrl = new URL("/", request.url);
     loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
   }

@@ -1,5 +1,10 @@
-import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { Landing } from "@/components/Landing";
 
 export default function HomePage() {
-  redirect("/login");
+  return (
+    <Suspense fallback={<main className="app-shell">Loading...</main>}>
+      <Landing />
+    </Suspense>
+  );
 }
