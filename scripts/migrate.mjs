@@ -6,7 +6,13 @@ import pg from "pg";
 const { Client } = pg;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const migrationsDir = path.join(root, "db", "migrations");
-const BACKUP_TABLES = ["otp_challenges", "notifications", "notification_deliveries"];
+const BACKUP_TABLES = [
+  "otp_challenges",
+  "notifications",
+  "notification_deliveries",
+  "notification_queue",
+  "dispatcher_state",
+];
 
 function loadEnvFile(filePath) {
   return readFile(filePath, "utf8")

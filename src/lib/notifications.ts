@@ -1,19 +1,33 @@
 import { getSupabase } from "@/lib/supabase";
+import { trySendNotificationDiscordMessage, formatWhen } from "@/lib/discord";
 import {
-  sendNotificationDiscordMessage,
-  trySendNotificationDiscordMessage,
-  formatWhen,
-} from "@/lib/discord";
-import { computeNextRun, describeRecurrence, shouldComplete } from "@/lib/recurrence";
-import { zonedLocalToUtc } from "@/lib/time";
+  resetNotificationSchedule,
+  resumeExpiredPausesAndQueue,
+  resyncNotification,
+} from "@/lib/dispatch";
+import { describeRecurrence } from "@/lib/recurrence";
+import { nextZonedMidnight, zonedLocalToUtc } from "@/lib/time";
 import { APP_TIMEZONE } from "@/lib/timezone";
-import type { NotificationInput, NotificationRecord } from "@/lib/types";
+import type { NotificationInput, NotificationRecord, PauseDuration } from "@/lib/types";
+
+export { dispatchDueNotifications } from "@/lib/dispatch";
 
 function asRecord(row: NotificationRecord): NotificationRecord {
   return {
     ...row,
     recurrence_days: row.recurrence_days ?? [],
+    paused_until: row.paused_until ?? null,
   };
+}
+
+function pausedUntilFor(duration: PauseDuration): string | null {
+  const now = new Date();
+  if (duration === "until_resume") return null;
+  if (duration === "1h") return new Date(now.getTime() + 60 * 60_000).toISOString();
+  if (duration === "1d") return new Date(now.getTime() + 24 * 60 * 60_000).toISOString();
+  if (duration === "1w") return new Date(now.getTime() + 7 * 24 * 60 * 60_000).toISOString();
+  if (duration === "tomorrow") return nextZonedMidnight(now, APP_TIMEZONE).toISOString();
+  throw new Error("Choose how long to pause this reminder.");
 }
 
 export function parseNotificationInput(input: NotificationInput) {
@@ -55,11 +69,19 @@ export function parseNotificationInput(input: NotificationInput) {
     recurrence_end_at: recurrenceType === "once" ? null : recurrenceEndAt,
     recurrence_count: recurrenceType === "once" ? null : recurrenceCount,
     status: "active" as const,
+    paused_until: null,
     updated_at: new Date().toISOString(),
   };
 }
 
 export async function listNotifications(): Promise<NotificationRecord[]> {
+  try {
+    await resumeExpiredPausesAndQueue();
+  } catch (resumeError) {
+    console.error(
+      resumeError instanceof Error ? resumeError.message : "Could not resume expired pauses.",
+    );
+  }
   const { data, error } = await getSupabase()
     .from("notifications")
     .select("*")
@@ -69,6 +91,13 @@ export async function listNotifications(): Promise<NotificationRecord[]> {
 }
 
 export async function getNotification(id: string): Promise<NotificationRecord | null> {
+  try {
+    await resumeExpiredPausesAndQueue();
+  } catch (resumeError) {
+    console.error(
+      resumeError instanceof Error ? resumeError.message : "Could not resume expired pauses.",
+    );
+  }
   const { data, error } = await getSupabase()
     .from("notifications")
     .select("*")
@@ -80,7 +109,11 @@ export async function getNotification(id: string): Promise<NotificationRecord | 
 
 export async function createNotification(
   input: NotificationInput,
-): Promise<{ notification: NotificationRecord; discordWarning: string | null }> {
+): Promise<{
+  notification: NotificationRecord;
+  discordWarning: string | null;
+  syncWarning: string | null;
+}> {
   const payload = parseNotificationInput(input);
   const { data, error } = await getSupabase()
     .from("notifications")
@@ -89,6 +122,14 @@ export async function createNotification(
     .single();
   if (error) throw new Error(error.message);
   const created = asRecord(data as NotificationRecord);
+  let syncWarning: string | null = null;
+  try {
+    await resyncNotification(created.id);
+  } catch (syncError) {
+    syncWarning =
+      syncError instanceof Error ? syncError.message : "Could not queue the new reminder.";
+    console.error(syncWarning);
+  }
   const discordWarning = await trySendNotificationDiscordMessage(
     [
       "**Notification created**",
@@ -100,13 +141,17 @@ export async function createNotification(
       .filter(Boolean)
       .join("\n"),
   );
-  return { notification: created, discordWarning };
+  return { notification: created, discordWarning, syncWarning };
 }
 
 export async function updateNotification(
   id: string,
   input: NotificationInput,
-): Promise<{ notification: NotificationRecord; discordWarning: string | null }> {
+): Promise<{
+  notification: NotificationRecord;
+  discordWarning: string | null;
+  syncWarning: string | null;
+}> {
   const payload = parseNotificationInput(input);
   const { data, error } = await getSupabase()
     .from("notifications")
@@ -116,6 +161,15 @@ export async function updateNotification(
     .single();
   if (error) throw new Error(error.message);
   const updated = asRecord(data as NotificationRecord);
+  let syncWarning: string | null = null;
+  try {
+    await resetNotificationSchedule(updated.id);
+    await resyncNotification(updated.id);
+  } catch (syncError) {
+    syncWarning =
+      syncError instanceof Error ? syncError.message : "Could not resync the reminder.";
+    console.error(syncWarning);
+  }
   const discordWarning = await trySendNotificationDiscordMessage(
     [
       "**Notification updated**",
@@ -127,7 +181,62 @@ export async function updateNotification(
       .filter(Boolean)
       .join("\n"),
   );
-  return { notification: updated, discordWarning };
+  return { notification: updated, discordWarning, syncWarning };
+}
+
+export async function pauseNotification(
+  id: string,
+  duration: PauseDuration,
+): Promise<NotificationRecord> {
+  const existing = await getNotification(id);
+  if (!existing) throw new Error("Notification not found.");
+  if (existing.status === "completed") {
+    throw new Error("This reminder is already finished.");
+  }
+
+  const { data, error } = await getSupabase()
+    .from("notifications")
+    .update({
+      status: "paused",
+      paused_until: pausedUntilFor(duration),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  try {
+    await resyncNotification(id);
+  } catch (syncError) {
+    console.error(syncError instanceof Error ? syncError.message : "Could not pause reminder queue.");
+  }
+  return asRecord(data as NotificationRecord);
+}
+
+export async function resumeNotification(id: string): Promise<NotificationRecord> {
+  const existing = await getNotification(id);
+  if (!existing) throw new Error("Notification not found.");
+  if (existing.status === "completed") {
+    throw new Error("This reminder is already finished.");
+  }
+
+  const { data, error } = await getSupabase()
+    .from("notifications")
+    .update({
+      status: "active",
+      paused_until: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  try {
+    await resyncNotification(id);
+  } catch (syncError) {
+    console.error(syncError instanceof Error ? syncError.message : "Could not resume reminder queue.");
+  }
+  return asRecord(data as NotificationRecord);
 }
 
 export async function deleteNotification(
@@ -143,122 +252,3 @@ export async function deleteNotification(
   return { discordWarning };
 }
 
-async function advanceDeliveredNotification(notification: NotificationRecord): Promise<void> {
-  const occurrenceCount = notification.occurrence_count + 1;
-  const nextRun = computeNextRun(notification, notification.next_run_at);
-  const completed = shouldComplete(notification, nextRun, occurrenceCount);
-
-  const { error } = await getSupabase()
-    .from("notifications")
-    .update({
-      occurrence_count: occurrenceCount,
-      last_sent_at: new Date().toISOString(),
-      next_run_at: completed || !nextRun ? notification.next_run_at : nextRun.toISOString(),
-      status: completed ? "completed" : "active",
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", notification.id);
-  if (error) throw new Error(error.message);
-}
-
-export async function dispatchDueNotifications(): Promise<{
-  sent: number;
-  skipped: number;
-  failed: number;
-}> {
-  const now = new Date().toISOString();
-  const { data, error } = await getSupabase()
-    .from("notifications")
-    .select("*")
-    .eq("status", "active")
-    .lte("next_run_at", now)
-    .order("next_run_at", { ascending: true })
-    .limit(50);
-  if (error) throw new Error(error.message);
-
-  let sent = 0;
-  const skipped = 0;
-  let failed = 0;
-
-  for (const row of data ?? []) {
-    const notification = asRecord(row as NotificationRecord);
-    const claimed = await getSupabase()
-      .from("notification_deliveries")
-      .insert({
-        notification_id: notification.id,
-        scheduled_for: notification.next_run_at,
-        discord_ok: false,
-      })
-      .select("id")
-      .maybeSingle();
-
-    let deliveryId = claimed.data?.id as string | undefined;
-
-    if (claimed.error) {
-      if (claimed.error.code !== "23505") {
-        failed += 1;
-        continue;
-      }
-
-      const existing = await getSupabase()
-        .from("notification_deliveries")
-        .select("id, discord_ok")
-        .eq("notification_id", notification.id)
-        .eq("scheduled_for", notification.next_run_at)
-        .maybeSingle();
-
-      if (existing.error || !existing.data) {
-        failed += 1;
-        continue;
-      }
-      if (existing.data.discord_ok) {
-        try {
-          await advanceDeliveredNotification(notification);
-          sent += 1;
-        } catch (advanceError) {
-          failed += 1;
-          console.error(advanceError instanceof Error ? advanceError.message : "Advance failed");
-        }
-        continue;
-      }
-      deliveryId = existing.data.id;
-    }
-
-    let discordSent = false;
-    try {
-      await sendNotificationDiscordMessage(
-        [
-          "**Reminder**",
-          notification.title,
-          notification.body,
-          `When: ${formatWhen(notification.next_run_at)} IST`,
-          `Repeat: ${describeRecurrence(notification)}`,
-        ]
-          .filter(Boolean)
-          .join("\n"),
-      );
-      discordSent = true;
-
-      await getSupabase()
-        .from("notification_deliveries")
-        .update({ discord_ok: true, error: null })
-        .eq("id", deliveryId);
-
-      await advanceDeliveredNotification(notification);
-      sent += 1;
-    } catch (dispatchError) {
-      failed += 1;
-      const message =
-        dispatchError instanceof Error ? dispatchError.message : "Dispatch failed";
-      if (deliveryId) {
-        await getSupabase()
-          .from("notification_deliveries")
-          .update({ discord_ok: discordSent, error: discordSent ? null : message })
-          .eq("id", deliveryId);
-      }
-      console.error(message);
-    }
-  }
-
-  return { sent, skipped, failed };
-}

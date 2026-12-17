@@ -93,6 +93,8 @@ Current files:
 
 1. `001_init.sql` — notifications, OTP challenges, deliveries
 2. `002_ist_and_backups.sql` — IST lock and the `schema_backups` table
+3. `003_dispatch_queue_and_yearly.sql` — reminder queue, yearly repeats, dispatcher state
+4. `004_pause_notifications.sql` — pause a reminder for a while, or stop it until resume
 
 If you want to create tables before the first page load:
 
@@ -100,7 +102,7 @@ If you want to create tables before the first page load:
 npm run db:migrate
 ```
 
-Manual fallback: paste `001_init.sql`, then `002_ist_and_backups.sql`, into the Supabase SQL editor, in that order.
+Manual fallback: paste `001_init.sql`, then `002_ist_and_backups.sql`, then `003_dispatch_queue_and_yearly.sql`, then `004_pause_notifications.sql`, into the Supabase SQL editor, in that order.
 
 ## Step 4. Run locally
 
@@ -163,33 +165,46 @@ If you add or change a Vercel variable later, redeploy so the new value is used.
 
 ## Step 7. Turn on reminder delivery
 
-A due reminder is sent to `DISCORD_NOTIFICATION_WEBHOOK_URL` by `/api/cron/dispatch`.
+Reminder delivery runs inside the Vercel app. You do **not** need a GitHub Action.
 
-Hobby Vercel cron can run only once a day. This repo includes a GitHub Action that can call the dispatcher every 5 minutes.
+After deploy, Vercel creates two schedules from `vercel.json`:
 
-1. Deploy the app and copy the production URL, for example `https://your-app.vercel.app`
-2. In GitHub, open **Settings → Secrets and variables → Actions**
-3. Add:
-   - `APP_URL` = your Vercel production URL
-   - `CRON_SECRET` = the same value used in Vercel
-4. Open the **Actions** tab and confirm **Dispatch due notifications** is enabled
+1. **Every day at 00:00 IST**, `/api/cron/sync` reads every active reminder from Supabase and rebuilds the send list in `notification_queue`.
+2. **Every 15 minutes**, `/api/cron/dispatch` sends anything that is due and starts a timer for anything still waiting.
 
-If your Vercel plan is Pro, you can instead change the cron in `vercel.json` to run every 5 minutes:
+Each queued reminder also starts a Vercel Workflow. That workflow sleeps until the reminder's IST time, then sends it to `DISCORD_NOTIFICATION_WEBHOOK_URL`. The send is recorded in `notification_deliveries` and `notification_queue`, so the same occurrence is not sent twice.
 
-```json
-{
-  "path": "/api/cron/dispatch",
-  "schedule": "*/5 * * * *"
-}
+When you add, edit, or delete a reminder, the app resyncs that reminder immediately and starts a new timer if needed. You do not have to wait for midnight.
+
+Repeating reminders stay on the list after a send:
+
+- hourly, daily, weekly, monthly, yearly, or a custom interval
+- optional end date
+- optional stop-after count
+
+A repeating reminder is queued again for its next IST time as soon as the current one is sent.
+
+Both schedule routes require `CRON_SECRET`. Vercel sends that secret automatically when `CRON_SECRET` is set on the project.
+
+To test a sync after deploy:
+
+```bash
+curl -H "Authorization: Bearer YOUR_CRON_SECRET" \
+  https://your-app.vercel.app/api/cron/sync
 ```
 
 ## Using the dashboard
 
 - Every date and time is IST
 - Default reminder type is **one time**
-- Repeat options: daily, weekly, monthly, or a custom interval
+- Repeat options: daily, weekly, monthly, yearly, or a custom interval
 - Weekly reminders need at least one weekday
+- Repeat duration can stop on an end date or after a chosen number of sends
 - Create, update, delete, and due reminders all go to `DISCORD_NOTIFICATION_WEBHOOK_URL`
+- The list shows whether a reminder has already been sent
+- From **List**, pause a reminder for 1 hour, until tomorrow, 1 day, or 1 week
+- **Stop** keeps it paused until you tap **Resume**
+- A timed pause turns itself back on after that time, including when you open **List** or the next send check runs
 
 ## Backup table
 
@@ -199,7 +214,7 @@ Each backup row stores:
 
 - `reason` such as `before:003_add_notes`
 - `from_version` and `to_version`
-- `payload` JSON with `otp_challenges`, `notifications`, and `notification_deliveries`
+- `payload` JSON with `otp_challenges`, `notifications`, `notification_deliveries`, `notification_queue`, and `dispatcher_state`
 
 You can inspect backups in the Supabase table editor: open `schema_backups` and look at the newest `created_at`.
 

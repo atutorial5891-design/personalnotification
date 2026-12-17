@@ -5,8 +5,20 @@ import pg from "pg";
 
 const { Client } = pg;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const TABLES = ["notification_deliveries", "notifications", "otp_challenges"];
-const INSERT_ORDER = ["otp_challenges", "notifications", "notification_deliveries"];
+const TABLES = [
+  "notification_queue",
+  "notification_deliveries",
+  "notifications",
+  "otp_challenges",
+  "dispatcher_state",
+];
+const INSERT_ORDER = [
+  "otp_challenges",
+  "notifications",
+  "notification_deliveries",
+  "notification_queue",
+  "dispatcher_state",
+];
 
 function loadEnvFile(filePath) {
   return readFile(filePath, "utf8")

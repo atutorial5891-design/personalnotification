@@ -9,7 +9,7 @@ All Supabase / Postgres scripts live in this folder.
 | `migrations/` | Numbered SQL files applied **once**, in order |
 | `README.md` | How to apply, back up, and change tables |
 
-Current version: `002_ist_and_backups.sql`
+Current version: `004_pause_notifications.sql`
 
 ## First-run create
 
@@ -25,6 +25,8 @@ Manual SQL editor order:
 
 1. `migrations/001_init.sql`
 2. `migrations/002_ist_and_backups.sql`
+3. `migrations/003_dispatch_queue_and_yearly.sql`
+4. `migrations/004_pause_notifications.sql`
 
 ## Backup table
 
@@ -33,6 +35,8 @@ Manual SQL editor order:
 - `otp_challenges`
 - `notifications`
 - `notification_deliveries`
+- `notification_queue`
+- `dispatcher_state`
 
 The migrate runner writes a snapshot **before** each pending migration, if those tables already have rows.
 

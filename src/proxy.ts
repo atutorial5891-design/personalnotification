@@ -8,6 +8,7 @@ const PUBLIC_PATHS = [
   "/api/auth/request-otp",
   "/api/auth/verify-otp",
   "/api/cron/dispatch",
+  "/api/cron/sync",
   "/api/setup/status",
 ];
 
@@ -44,5 +45,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|.well-known/workflow/|.*\\..*).*)",
+  ],
 };

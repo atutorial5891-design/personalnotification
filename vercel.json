@@ -1,9 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "crons": [
-    {
+  "schedules": {
+    "midnight-sync": {
+      "schedule": "0 0 * * *",
+      "timezone": "Asia/Kolkata",
+      "path": "/api/cron/sync",
+      "requestMethod": "GET"
+    },
+    "dispatch-catchup": {
+      "schedule": "*/15 * * * *",
+      "timezone": "Asia/Kolkata",
       "path": "/api/cron/dispatch",
-      "schedule": "0 0 * * *"
+      "requestMethod": "GET"
     }
-  ]
+  }
 }

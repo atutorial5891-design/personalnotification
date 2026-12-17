@@ -75,10 +75,18 @@ export function NotificationForm({ existing }: { existing?: NotificationRecord }
         body: JSON.stringify(form),
       },
     );
-    const data = (await response.json()) as { error?: string; discordWarning?: string | null };
+    const data = (await response.json()) as {
+      error?: string;
+      discordWarning?: string | null;
+      syncWarning?: string | null;
+    };
     setBusy(false);
     if (!response.ok) {
       setError(data.error || "Could not save notification.");
+      return;
+    }
+    if (data.syncWarning) {
+      setError(`Saved, but the reminder was not queued yet: ${data.syncWarning}`);
       return;
     }
     if (data.discordWarning) {
@@ -160,7 +168,7 @@ export function NotificationForm({ existing }: { existing?: NotificationRecord }
       <fieldset className="field">
         <legend>Repeat</legend>
         <div className="chip-row">
-          {(["once", "daily", "weekly", "monthly", "custom"] as RecurrenceType[]).map((type) => (
+          {(["once", "daily", "weekly", "monthly", "yearly", "custom"] as RecurrenceType[]).map((type) => (
             <button
               key={type}
               type="button"
@@ -203,6 +211,7 @@ export function NotificationForm({ existing }: { existing?: NotificationRecord }
                 <option value="days">Days</option>
                 <option value="weeks">Weeks</option>
                 <option value="months">Months</option>
+                <option value="years">Years</option>
               </select>
             </div>
           ) : null}

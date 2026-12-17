@@ -8,6 +8,8 @@ const BACKUP_TABLES = [
   "otp_challenges",
   "notifications",
   "notification_deliveries",
+  "notification_queue",
+  "dispatcher_state",
 ] as const;
 
 export type MigrationResult = {

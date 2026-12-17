@@ -1,6 +1,8 @@
-export type RecurrenceType = "once" | "daily" | "weekly" | "monthly" | "custom";
-export type RecurrenceUnit = "minutes" | "hours" | "days" | "weeks" | "months";
+export type RecurrenceType = "once" | "daily" | "weekly" | "monthly" | "yearly" | "custom";
+export type RecurrenceUnit = "minutes" | "hours" | "days" | "weeks" | "months" | "years";
 export type NotificationStatus = "active" | "paused" | "completed";
+export type PauseDuration = "1h" | "tomorrow" | "1d" | "1w" | "until_resume";
+export type QueueStatus = "pending" | "sent" | "cancelled" | "failed";
 
 export type NotificationRecord = {
   id: string;
@@ -17,7 +19,22 @@ export type NotificationRecord = {
   recurrence_count: number | null;
   occurrence_count: number;
   status: NotificationStatus;
+  paused_until: string | null;
   last_sent_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type QueueRecord = {
+  id: string;
+  notification_id: string;
+  scheduled_for: string;
+  title: string;
+  body: string;
+  status: QueueStatus;
+  workflow_run_id: string | null;
+  sent_at: string | null;
+  error: string | null;
   created_at: string;
   updated_at: string;
 };

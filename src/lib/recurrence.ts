@@ -1,5 +1,5 @@
 import type { NotificationRecord, RecurrenceType, RecurrenceUnit } from "@/lib/types";
-import { addZonedDays, addZonedMonths, weekdayInZone } from "@/lib/time";
+import { addZonedDays, addZonedMonths, addZonedYears, weekdayInZone } from "@/lib/time";
 import { APP_TIMEZONE } from "@/lib/timezone";
 
 export function describeRecurrence(notification: Pick<
@@ -21,6 +21,8 @@ export function describeRecurrence(notification: Pick<
     }
     case "monthly":
       return interval === 1 ? "Every month" : `Every ${interval} months`;
+    case "yearly":
+      return interval === 1 ? "Every year" : `Every ${interval} years`;
     case "custom":
       return `Every ${interval} ${notification.recurrence_unit ?? "days"}`;
     default:
@@ -43,6 +45,8 @@ function addCustom(
       return addZonedDays(from, interval * 7, timeZone);
     case "months":
       return addZonedMonths(from, interval, timeZone);
+    case "years":
+      return addZonedYears(from, interval, timeZone);
     case "days":
     default:
       return addZonedDays(from, interval, timeZone);
@@ -68,6 +72,7 @@ export function computeNextRun(
   if (type === "once") return null;
   if (type === "daily") return addZonedDays(from, interval, timeZone);
   if (type === "monthly") return addZonedMonths(from, interval, timeZone);
+  if (type === "yearly") return addZonedYears(from, interval, timeZone);
   if (type === "custom") {
     return addCustom(from, interval, notification.recurrence_unit, timeZone);
   }

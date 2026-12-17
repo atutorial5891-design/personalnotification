@@ -79,6 +79,10 @@ export function addZonedDays(date: Date, days: number, timeZone: string): Date {
   return zonedLocalToUtc(nextDate, time, timeZone);
 }
 
+export function addZonedYears(date: Date, years: number, timeZone: string): Date {
+  return addZonedMonths(date, years * 12, timeZone);
+}
+
 export function addZonedMonths(date: Date, months: number, timeZone: string): Date {
   const parts = partsInZone(date, timeZone);
   const target = new Date(Date.UTC(parts.year, parts.month - 1 + months, 1));
@@ -93,6 +97,18 @@ export function addZonedMonths(date: Date, months: number, timeZone: string): Da
   ].join("-");
   const time = `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
   return zonedLocalToUtc(nextDate, time, timeZone);
+}
+
+export function nextZonedMidnight(from: Date, timeZone: string): Date {
+  const today = toDateAndTime(from.toISOString(), timeZone).date;
+  const [year, month, day] = today.split("-").map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + 1));
+  const nextDate = [
+    shifted.getUTCFullYear(),
+    String(shifted.getUTCMonth() + 1).padStart(2, "0"),
+    String(shifted.getUTCDate()).padStart(2, "0"),
+  ].join("-");
+  return zonedLocalToUtc(nextDate, "00:00", timeZone);
 }
 
 export function toDateAndTime(iso: string, timeZone: string): { date: string; time: string } {
