@@ -99,21 +99,27 @@ export function NotificationForm({ existing }: { existing?: NotificationRecord }
 
   async function onDelete() {
     if (!existing) return;
-    if (!window.confirm("Delete this notification?")) return;
+    if (!window.confirm(`Are you sure you want to delete ${existing.title}?`)) return;
     setBusy(true);
-    const response = await fetch(`/api/notifications/${existing.id}`, { method: "DELETE" });
-    const data = (await response.json()) as { error?: string; discordWarning?: string | null };
-    setBusy(false);
-    if (!response.ok) {
-      setError(data.error || "Could not delete notification.");
-      return;
+    setError("");
+    try {
+      const response = await fetch(`/api/notifications/${existing.id}`, { method: "DELETE" });
+      const data = (await response.json()) as { error?: string; discordWarning?: string | null };
+      if (!response.ok) {
+        setError(data.error || "Could not delete notification.");
+        return;
+      }
+      if (data.discordWarning) {
+        setError(`Deleted, but Discord did not receive the event: ${data.discordWarning}`);
+        return;
+      }
+      router.push("/notifications");
+      router.refresh();
+    } catch {
+      setError("Could not delete notification.");
+    } finally {
+      setBusy(false);
     }
-    if (data.discordWarning) {
-      setError(`Deleted, but Discord did not receive the event: ${data.discordWarning}`);
-      return;
-    }
-    router.push("/notifications");
-    router.refresh();
   }
 
   const repeating = form.recurrence_type !== "once";

@@ -209,6 +209,25 @@ select {
   cursor: pointer;
 }
 
+.text-btn-danger {
+  color: var(--danger);
+}
+
+.delete-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 0.35rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid #f0d0d0;
+  border-radius: 0.9rem;
+  background: #fff6f6;
+}
+
+.delete-confirm p {
+  margin: 0;
+}
+
 .text-btn:disabled,
 .chip:disabled {
   opacity: 0.6;
